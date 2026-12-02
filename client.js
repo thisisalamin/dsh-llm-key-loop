@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
       { suffix: 'ERROR', label: 'Error' },
     ]
     /** Every per-key status ref the panel reads: failures, test OK, and a pending test request. */
-    const STATUS = [...MARKERS.map((m) => m.suffix), 'OK', 'TESTREQ', 'USAGE', 'USAGE2', 'USAGE3', 'LOCAL']
+    const STATUS = [...MARKERS.map((m) => m.suffix), 'OK', 'TESTREQ', 'USAGE', 'USAGE2', 'USAGE3', 'LOCAL', 'NAME', 'RESET']
     const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
     const WINDOWS = { w: ['Weekly', 'weekly'], m: ['Monthly', 'monthly'], h: ['5-hour', '5-hour'], p: ['Plan', 'plan'], f: ['Free', 'free'], d: ['Daily', 'daily'] }
     /** Decode the server's local count `<ref>_LOCAL`: l-RRRRZ••••••••TTTT. */
@@ -42,6 +42,22 @@ window.__ModuleLoader__.load({
     const resetText = (u) => (u.reset ? `${u.kind === 'p' ? 'ends' : 'resets'} ${u.reset}` : '')
     const usageColor = (u) => (u.spent || u.pct >= 90 ? '#e05252' : u.pct >= 70 ? '#e0a13a' : '#2fbf6b')
     const usageTitle = (u) => `${u.pct}% of the ${WINDOWS[u.kind][1]} allowance used${u.spent ? ' (spent)' : ''}${u.reset ? ` · ${resetText(u)}` : ''}`
+    /** Key name `<ref>_NAME` = `n-` + first 5 chars + 8 zeros + last 4 chars (9 max, padded with ~): the masked preview carries it. */
+    const decodeName = (masked) => { const m = typeof masked === 'string' ? masked.match(/^n-(.{5})•+(.{4})$/) : null; return m ? (m[1] + m[2]).replace(/~+$/, '') : '' }
+    const encodeName = (name) => { const p = name.replace(/[•\u0000-\u001f]/g, '').slice(0, 9).padEnd(9, '~'); return `n-${p.slice(0, 5)}${'0'.repeat(8)}${p.slice(5)}` }
+    /** Switching settings `<ACTIVE>_PREF` = `f-EEERN…` (early %, return to first usable key, notifications). */
+    const decodePref = (masked) => { const m = typeof masked === 'string' ? masked.match(/^f-(\d{3})([01])([01])/) : null; return m ? { early: Number(m[1]), ret: m[2] === '1', notify: m[3] === '1' } : { early: 0, ret: false, notify: false } }
+    const encodePref = (p) => `f-${String(p.early).padStart(3, '0')}${p.ret ? 1 : 0}${p.notify ? 1 : 0}${'0'.repeat(8)}0000`
+    const decodeCap = (masked, tag) => { const m = typeof masked === 'string' ? masked.match(new RegExp(`^${tag}-(\\d{5})`)) : null; return m ? Number(m[1]) : 0 }
+    const encodeCap = (tag, n) => `${tag}-${String(Math.min(n, 99999)).padStart(5, '0')}${'0'.repeat(8)}0000`
+    /** `<ref>_RESET`: when a used-up key is usable again (epoch minutes, base 36). */
+    const decodeResetAt = (masked) => { const m = typeof masked === 'string' ? masked.match(/^e-([0-9a-z]{5})/) : null; return m ? parseInt(m[1], 36) * 60000 : undefined }
+    const inText = (ms) => {
+      const mins = Math.max(1, Math.round((ms - Date.now()) / 60000))
+      if (mins >= 2880) return `${Math.floor(mins / 1440)} d ${Math.round((mins % 1440) / 60)} h`
+      if (mins >= 60) return `${Math.floor(mins / 60)} h ${String(mins % 60).padStart(2, '0')} m`
+      return `${mins} m`
+    }
     /** Ordered, de-duplicated key rows for a provider, as the panel numbers them. */
     const keyRowsOf = (provider, info) => {
       const active = envRefOf(provider)
@@ -55,7 +71,8 @@ window.__ModuleLoader__.load({
       })
       const pending = !info[refs[0]]?.configured && info[active]?.configured === true
       if (pending) rows.unshift(active)
-      const label = (i) => (i === 0 && (rows[0] === active || rows[0] === refs[0]) ? 'Main key' : `Key ${i + (rows[0] === active || rows[0] === refs[0] ? 0 : 1)}`)
+      const baseLabel = (i) => (i === 0 && (rows[0] === active || rows[0] === refs[0]) ? 'Main key' : `Key ${i + (rows[0] === active || rows[0] === refs[0] ? 0 : 1)}`)
+      const label = (i) => { const n = decodeName(info[`${rows[i]}_NAME`]?.masked); return n ? `${baseLabel(i)} · ${n}` : baseLabel(i) }
       const activeMasked = info[active]?.masked
       const inUse = rows.findIndex((r) => activeMasked !== undefined && info[r]?.masked === activeMasked)
       return { active, refs, rows, label, inUse }
@@ -228,6 +245,12 @@ window.__ModuleLoader__.load({
 .lkp-keyTop .lkp-pct{min-width:48px}
 .lkp-keyMore{display:flex;flex-direction:column;gap:10px;padding:4px 0 6px 22px}
 .lkp-add{display:flex;gap:10px;align-items:center}
+.lkp-set{display:flex;align-items:center;gap:12px;min-height:36px}
+.lkp-setText{flex:1;min-width:0}
+.lkp-setHint{margin-top:2px;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-tertiary)}
+.lkp-banner{border:.5px solid #d64545;background:rgba(214,69,69,.10);border-radius:var(--dsw-radius-lg);padding:10px 14px;line-height:1.5}
+.lkp-banner b{font-weight:600}
+.lkp-nameRow{display:flex;align-items:center;gap:10px}
 .lkp-empty{margin:auto;color:var(--dsw-alias-label-tertiary)}
 `
     const PanelIcon = ({ size = 18 }) => h('svg', { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.25, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
@@ -271,6 +294,18 @@ window.__ModuleLoader__.load({
           ref_ === active ? null : h('button', { style: S.btn, onClick: (e) => { stop(e); run(async () => { for (const x of STATUS) if (info[`${ref_}_${x}`]?.configured) await remote.credentials.unset(`${ref_}_${x}`); return remote.credentials.unset(ref_) }) } }, 'Remove')),
         open ? h('div', { className: 'lkp-keyMore' },
           h('div', { className: 'lkp-cardMask', style: { flex: 'none' } }, info[ref_]?.masked ?? 'stored'),
+          h('div', { className: 'lkp-nameRow' },
+            h('span', { className: 'lkp-wlabel', style: { color: 'var(--dsw-alias-label-secondary)' } }, 'Name'),
+            h('input', { style: { ...S.input, flex: 'none', width: 150 }, maxLength: 9, placeholder: 'e.g. work (9 max)', defaultValue: decodeName(info[`${ref_}_NAME`]?.masked), key: `n-${decodeName(info[`${ref_}_NAME`]?.masked)}`,
+              onKeyDown: (e) => { if (e.key === 'Enter') e.currentTarget.blur() },
+              onBlur: (e) => {
+                const v = e.currentTarget.value.replace(/[•\u0000-\u001f]/g, '').trim()
+                const have = decodeName(info[`${ref_}_NAME`]?.masked)
+                if (v === have) return
+                if (v === '') run(() => remote.credentials.unset(`${ref_}_NAME`))
+                else run(() => remote.credentials.set(`${ref_}_NAME`, encodeName(v)))
+              } })),
+          (() => { const at = decodeResetAt(info[`${ref_}_RESET`]?.masked) ?? (isCur ? decodeResetAt(info[`${active}_RESET`]?.masked) : undefined); return at !== undefined && at > Date.now() && failed.length + (windows.some((u) => u.spent) ? 1 : 0) > 0 ? h('div', { className: 'lkp-reset' }, `Usable again in ${inText(at)}`) : null })(),
           windows.map((u) => h('div', { key: u.kind, className: 'lkp-win', title: usageTitle(u) },
             h('span', { className: 'lkp-wlabel' }, u.name),
             h('span', { className: 'lkp-track' }, h('i', { style: { width: `${Math.max(2, Math.min(100, u.pct))}%`, background: usageColor(u) } })),
@@ -284,8 +319,11 @@ window.__ModuleLoader__.load({
 
     function ProviderDetail({ remote, provider, info, reload, onRemove }) {
       const { rows, label, inUse, active, refs } = keyRowsOf(provider.id, info)
-      const anyReported = rows.some((ref, i) => windowsFor(info, ref, active, i === inUse).length > 0)
+      const windowsOfRow = (ref, i) => windowsFor(info, ref, active, i === inUse)
+      const reported = rows.some((ref, i) => windowsOfRow(ref, i).some((u) => u.kind !== 'd'))
       const rpd = rpdOf(info, active)
+      const tpdK = decodeCap(info[`${active}_TPD`]?.masked, 't')
+      const pref = decodePref(info[`${active}_PREF`]?.masked)
       const [draft, setDraft] = React.useState('')
       const [error, setError] = React.useState(null)
       const pendingDefault = !info[refs[0]]?.configured && info[active]?.configured === true
@@ -299,12 +337,33 @@ window.__ModuleLoader__.load({
           reload()
         } catch (e) { setError(e?.message ?? String(e)) }
       }
+      const failedMarks = (ref, i) => MARKERS.filter((m) => info[`${ref}_${m.suffix}`]?.configured || (i === inUse && info[`${active}_${m.suffix}`]?.configured))
+      const isDown = (ref, i) => failedMarks(ref, i).length > 0 || windowsOfRow(ref, i).some((u) => u.spent)
+      const allDown = rows.length > 0 && rows.every((ref, i) => isDown(ref, i))
+      const resets = rows.map((ref, i) => ({ i, at: failedMarks(ref, i).some((m) => m.suffix === 'REJECTED') ? undefined : decodeResetAt(info[`${ref}_RESET`]?.masked) ?? (i === inUse ? decodeResetAt(info[`${active}_RESET`]?.masked) : undefined) })).filter((r) => r.at !== undefined && r.at > Date.now()).sort((a, b) => a.at - b.at)
+      const savePref = (next) => run(async () => {
+        const off = next.early === 0 && !next.ret && !next.notify
+        if (off) return info[`${active}_PREF`]?.configured ? remote.credentials.unset(`${active}_PREF`) : undefined
+        return remote.credentials.set(`${active}_PREF`, encodePref(next))
+      })
+      const saveCap = (tag, ref, n) => run(async () => {
+        const have = info[ref]?.configured === true
+        if (Number.isFinite(n) && n > 0) return remote.credentials.set(ref, encodeCap(tag, n))
+        return have ? remote.credentials.unset(ref) : undefined
+      })
+      const capInput = (ref, tag, value, placeholder) => h('input', { type: 'number', min: 1, key: `${ref}-${value || 'none'}`, placeholder, defaultValue: value || '', style: { ...S.input, flex: 'none', width: 130 },
+        onKeyDown: (e) => { if (e.key === 'Enter') e.currentTarget.blur() },
+        onBlur: (e) => { const n = Math.floor(Number(e.currentTarget.value)); if ((e.currentTarget.value === '' ? 0 : n) !== value) saveCap(tag, ref, e.currentTarget.value === '' ? 0 : n) } })
+      const setRow = (title, hint, control) => h('div', { className: 'lkp-set' }, h('div', { className: 'lkp-setText' }, h('div', null, title), hint ? h('div', { className: 'lkp-setHint' }, hint) : null), control)
       return h('div', { className: 'lkp-body' },
         h('div', { className: 'lkp-head' },
           h('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
             h('h2', { style: { flex: 1 } }, provider.name),
             rows.length > 1 ? h('button', { style: S.btn, title: 'Stop looping keys for this provider', onClick: onRemove }, 'Stop looping') : null),
           h('p', null, `${rows.length} key${rows.length === 1 ? '' : 's'}. ${rows.length > 1 ? 'Used in order; when the key in use fails the next one takes over — never another provider. Click a key for details.' : 'Add a backup key below to switch automatically when this one runs out.'}`)),
+        allDown ? h('div', { className: 'lkp-banner' },
+          h('b', null, rows.length === 1 ? 'This key is used up.' : `All ${rows.length} keys are used up.`),
+          resets.length > 0 ? ` ${label(resets[0].i)} is usable again in ${inText(resets[0].at)}.` : ' No reset time is known; check the keys below.') : null,
         mismatch ? h('div', { style: S.err }, `This provider reads its key from ${provider.apiKeyEnv}, but the loop writes ${active}. Rename its API-key variable to ${active} for the loop to work.`) : null,
         h('div', { className: 'lkp-sec' },
           h('h3', { className: 'lkp-secTitle' }, 'Keys'),
@@ -314,20 +373,19 @@ window.__ModuleLoader__.load({
             h('input', { style: S.input, type: 'password', placeholder: freeSlot === refs[0] ? 'Paste your main key…' : `Paste a key to add as Key ${rows.filter((r) => r !== active && r !== refs[0]).length + 1}…`, value: draft, onChange: (e) => setDraft(e.target.value) }),
             h('button', { style: S.btn, disabled: draft.trim() === '', onClick: () => run(async () => { const r = await remote.credentials.set(freeSlot, draft.trim()); if (!r || r.ok !== false) setDraft(''); return r }) }, 'Add key')),
           error ? h('div', { style: S.err }, error) : null),
-        rows.length > 0 && !anyReported
-          ? h('div', { className: 'lkp-sec' },
-              h('h3', { className: 'lkp-secTitle' }, 'Daily limit'),
-              h('div', { className: 'lkp-card' },
-                h('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
-                  h('input', { type: 'number', min: 1, key: `rpd-${rpd ?? 'none'}`, placeholder: 'requests/day', defaultValue: rpd ?? '', style: { ...S.input, flex: 'none', width: 120 },
-                    onKeyDown: (e) => { if (e.key === 'Enter') e.currentTarget.blur() },
-                    onBlur: (e) => {
-                      const n = Math.floor(Number(e.currentTarget.value))
-                      if (Number.isFinite(n) && n > 0) remote.credentials.set(`${active}_RPD`, `r-${String(Math.min(n, 99999)).padStart(5, '0')}${'0'.repeat(8)}0000`).then(reload).catch(() => {})
-                      else if (e.currentTarget.value === '' && rpd !== undefined) remote.credentials.unset(`${active}_RPD`).then(reload).catch(() => {})
-                    } }),
-                  h('p', { className: 'lkp-note', style: { flex: 1 } }, `${provider.name} does not report usage to API keys, so this app counts its own requests and tokens (today, from this app). Set a limit to see a percentage.`))))
-          : null)
+        rows.length > 0 ? h('div', { className: 'lkp-sec' },
+          h('h3', { className: 'lkp-secTitle' }, 'Switching'),
+          h('div', { className: 'lkp-card' },
+            setRow('Switch early at', reported ? 'Moves to the next key when any limit reaches this level, before a request fails.' : `${provider.name} does not report usage, so use the daily limits below instead.`,
+              h('select', { style: { ...S.input, flex: 'none', width: 130 }, disabled: !reported, value: reported ? String(pref.early) : '0', onChange: (e) => savePref({ ...pref, early: Number(e.target.value) }) },
+                h('option', { value: '0' }, 'Off'), h('option', { value: '80' }, '80%'), h('option', { value: '90' }, '90%'), h('option', { value: '95' }, '95%'))),
+            setRow('Go back to the first key after a reset', 'Uses the Main key again once its limit resets. Needs usage from the provider or daily limits.',
+              h('input', { type: 'checkbox', checked: pref.ret, onChange: (e) => savePref({ ...pref, ret: e.target.checked }) })),
+            setRow('Desktop notifications', 'When a key runs out, is rejected, or every key is used up (macOS and Linux).',
+              h('input', { type: 'checkbox', checked: pref.notify, onChange: (e) => savePref({ ...pref, notify: e.target.checked }) })),
+            h('div', { style: { borderTop: '.5px solid var(--dsw-alias-border-l2)', margin: '2px 0' } }),
+            setRow('Requests per day, per key', `Counted by this app (resets at midnight). A key at its limit is skipped.`, capInput(`${active}_RPD`, 'r', rpd ?? 0, 'no limit')),
+            setRow('Tokens per day, per key (thousands)', 'For example 500 = 500K tokens. Leave empty for no limit.', capInput(`${active}_TPD`, 't', tpdK, 'no limit')))) : null)
     }
 
     /** Left-menu page: providers on the left, the selected provider's keys and usage on the right. */
@@ -347,7 +405,7 @@ window.__ModuleLoader__.load({
           const a = envRefOf(p.id)
           const chain = listRefsOf(a)
           refs.push(a, ...chain, ...USAGE_KEYS.map((x) => `${a}_${x}`), `${a}_LOCAL`)
-          if (p.id === current?.id) refs.push(`${a}_RPD`, `${a}_PIN`, ...STATUS.map((x) => `${a}_${x}`), ...chain.flatMap((r) => STATUS.map((x) => `${r}_${x}`)))
+          if (p.id === current?.id) refs.push(`${a}_RPD`, `${a}_TPD`, `${a}_PREF`, `${a}_PIN`, ...STATUS.map((x) => `${a}_${x}`), ...chain.flatMap((r) => STATUS.map((x) => `${r}_${x}`)))
         }
         describeAll(remote, refs).then((v) => { if (live) setInfo(v) }).catch(() => {})
         return () => { live = false }
@@ -464,7 +522,7 @@ window.__ModuleLoader__.load({
         let live = true
         const active = envRefOf(provider)
         const U = ['USAGE', 'USAGE2', 'USAGE3']
-        const refs = [active, `${active}_PIN`, `${active}_RPD`, `${active}_LOCAL`, ...U.map((x) => `${active}_${x}`), ...listRefsOf(active).flatMap((r) => [r, `${r}_LOCAL`, ...U.map((x) => `${r}_${x}`), `${r}_LIMIT`, `${r}_REJECTED`, `${r}_RATELIMITED`])]
+        const refs = [active, `${active}_PIN`, `${active}_RPD`, `${active}_LOCAL`, ...U.map((x) => `${active}_${x}`), ...listRefsOf(active).flatMap((r) => [r, `${r}_LOCAL`, ...U.map((x) => `${r}_${x}`), `${r}_LIMIT`, `${r}_REJECTED`, `${r}_RATELIMITED`, `${r}_NAME`, `${r}_RESET`])]
         describeAll(remote, refs).then((v) => { if (live) setInfo(v) }).catch(() => {})
         return () => { live = false }
       }, [provider, tick])
@@ -501,11 +559,17 @@ window.__ModuleLoader__.load({
       const curLocal = localOf(rows[inUse])
       const reported = cur !== undefined && cur.kind !== 'd'
       const limitSet = /^r-\d/.test(info[`${active}_RPD`]?.masked ?? '')
-      const text = single
+      let text = single
         ? (cur ? `${cur.name} · ${cur.pct}%` : curLocal ? `Today · ${curLocal.requests} req` : name)
         : (cur ? `${label(inUse)} · ${cur.pct}%` : curLocal ? `${label(inUse)} · ${curLocal.requests} req` : label(inUse))
       const failedOf = (ref) => (info[`${ref}_LIMIT`]?.configured ? 'limit' : info[`${ref}_REJECTED`]?.configured ? 'rejected' : info[`${ref}_RATELIMITED`]?.configured ? 'throttled' : null)
       const muted = { color: 'var(--dsw-alias-label-tertiary)' }
+      const downOf = (ref) => failedOf(ref) !== null || windowsOf(ref).some((u) => u.spent)
+      const allDown = rows.every(downOf)
+      if (allDown) {
+        const soon = rows.map((r, i) => (failedOf(r) === 'rejected' ? undefined : decodeResetAt(info[`${r}_RESET`]?.masked) ?? (i === inUse ? decodeResetAt(info[`${active}_RESET`]?.masked) : undefined))).filter((t) => t !== undefined && t > Date.now()).sort((a, b) => a - b)[0]
+        text = soon ? `${single ? 'Key' : 'All keys'} used · ${inText(soon)}` : `${single ? 'Key' : 'All keys'} used up`
+      }
 
       /** One label/value row: bar, percent, reset text. */
       const usageRow = (key, title, u, extra, current) => {
@@ -564,7 +628,7 @@ window.__ModuleLoader__.load({
       return h('span', { className: 'lkl-anchor', 'data-composer-stat': 'key-loop' },
         h('button', { ref: btnRef, type: 'button', className: 'lkl-pill', 'aria-haspopup': 'dialog', 'aria-expanded': open, title: open ? undefined : `${text} — click for all keys`, onClick: () => setOpen(!open) },
           h(KeyIcon),
-          h('span', { style: warn ? { color: usageColor(cur) } : null }, text)),
+          h('span', { style: allDown ? { color: '#e05252' } : warn ? { color: usageColor(cur) } : null }, text)),
         open ? (ReactDOM?.createPortal ? ReactDOM.createPortal(panel, document.body) : panel) : null)
     }
 

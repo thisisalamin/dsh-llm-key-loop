@@ -26,6 +26,7 @@
 
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
+import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -124,6 +125,65 @@ function step(keys, activeValue, failed) {
   return { current, next: undefined }
 }
 
+// ── Switching rules (pure, unit-tested) ─────────────────────────────────────────
+/** `<ACTIVE>_PREF` = `f-EEERN…` written by the Key Loop page: EEE switch-early percent (000 = off), R go back to the first usable key, N desktop notifications. */
+function parsePref(value) {
+  const m = typeof value === 'string' ? value.match(/^f-(\d{3})([01])([01])/) : null
+  return m ? { early: Math.min(100, Number(m[1])), ret: m[2] === '1', notify: m[3] === '1' } : { early: 0, ret: false, notify: false }
+}
+/** A key marked rate-limited is tried again after this long. */
+const RATE_COOLDOWN_MS = 120_000
+const markerTime = (v) => {
+  const m = typeof v === 'string' ? v.match(/^at-(.+)$/) : null
+  const t = m ? Date.parse(m[1]) : Number.NaN
+  return Number.isNaN(t) ? undefined : t
+}
+/**
+ * Can this key take the next request?
+ * @param info - `{ markers: { LIMIT, REJECTED, RATELIMITED } (stored values), windows?: [{ pct, spent }] (fresh provider usage), requests, tokens (today) }`
+ * @param rules - `{ early (0 = off), rpd (0 = none), tpdK (thousand tokens, 0 = none) }`
+ */
+function keyUsable(info, rules, now = Date.now()) {
+  if (info.markers?.REJECTED !== undefined) return false
+  const rl = info.markers?.RATELIMITED
+  if (rl !== undefined) {
+    const t = markerTime(rl)
+    if (t === undefined || now - t < RATE_COOLDOWN_MS) return false
+  }
+  if (rules.rpd > 0 && (info.requests ?? 0) >= rules.rpd) return false
+  if (rules.tpdK > 0 && (info.tokens ?? 0) >= rules.tpdK * 1000) return false
+  const w = info.windows
+  if (Array.isArray(w) && w.length > 0) {
+    if (w.some((x) => x.spent)) return false
+    if (rules.early > 0 && Math.max(...w.map((x) => x.pct)) >= rules.early) return false
+    return true
+  }
+  // No fresh usage from the provider: a key that hit its limit stays out until it works again.
+  return info.markers?.LIMIT === undefined
+}
+/**
+ * Which key should be in use before the next request?
+ * @param keys - ordered `{ ref, value, usable }`.
+ * @returns the key to switch to, or undefined to leave things alone.
+ */
+function pickKey(keys, activeValue, ret) {
+  const first = keys.find((k) => k.usable)
+  if (first === undefined) return undefined
+  const cur = keys.find((k) => k.value === activeValue)
+  if (cur === undefined) return undefined
+  if (!ret && cur.usable) return undefined
+  return first.value === activeValue ? undefined : first
+}
+/** `<ref>_RESET` = `e-` + epoch minutes in base 36 (5 chars) + 8 zeros + `0000`: when a used-up key is usable again. */
+function encodeReset(ms) {
+  const minutes = Math.max(0, Math.floor(ms / 60000))
+  return `e-${minutes.toString(36).padStart(5, '0')}${'0'.repeat(8)}0000`
+}
+function decodeReset(value) {
+  const m = typeof value === 'string' ? value.match(/^e-([0-9a-z]{5})/) : null
+  return m ? parseInt(m[1], 36) * 60000 : undefined
+}
+
 function apply(ctx, rawConfig = {}) {
   const config = resolveConfig(rawConfig)
   const log = (msg) => console.log(`[llm-key-loop] ${msg}`)
@@ -136,6 +196,8 @@ function apply(ctx, rawConfig = {}) {
 
   /** provider -> { turnKey, failed:Set, lastEvent } */
   const state = new Map()
+  /** `provider|ref` -> { at, windows } : the provider's latest answer about each key's usage. */
+  const usageMem = new Map()
   /** Agent identity for turn scoping. */
   const agentIds = new WeakMap()
   let agentSeq = 0
@@ -228,11 +290,81 @@ function apply(ctx, rawConfig = {}) {
     }
   }
 
+  // ── Desktop notifications (optional, per provider) ────────────────────────────
+  const keyLabel = (ref) => (/_DEFAULT$/.test(ref) ? 'Main key' : `Key ${ref.match(/CHAIN_(\d+)$/)?.[1] ?? '?'}`)
+  const notified = new Map()
+  const wantsNotify = async (provider) => parsePref(await resolveValue(`${providerConf(provider).activeRef}_PREF`)).notify
+  const notify = async (provider, event, text) => {
+    if (!(await wantsNotify(provider))) return
+    const k = `${provider}|${event}`
+    if (Date.now() - (notified.get(k) ?? 0) < 30 * 60_000) return
+    notified.set(k, Date.now())
+    const title = `Key Loop · ${provider}`
+    if (process.platform === 'darwin') execFile('osascript', ['-e', `display notification ${JSON.stringify(text)} with title ${JSON.stringify(title)}`], () => {})
+    else if (process.platform === 'linux') execFile('notify-send', [title, text], () => {})
+  }
+
+  // ── Before each request: switch early, go back after a reset, honour daily limits ──
+  // Settings come from the page as `<ACTIVE>_PREF`, `_RPD` (requests/day) and `_TPD` (thousand tokens/day).
+  // With nothing set this does nothing, so behaviour is unchanged until the user opts in.
+  const rulesOf = async (activeRef) => {
+    const pref = parsePref(await resolveValue(`${activeRef}_PREF`))
+    const rpd = Number(String((await resolveValue(`${activeRef}_RPD`)) ?? '').match(/^r-(\d{5})/)?.[1] ?? 0)
+    const tpdK = Number(String((await resolveValue(`${activeRef}_TPD`)) ?? '').match(/^t-(\d{5})/)?.[1] ?? 0)
+    return { pref, rules: { early: pref.early, rpd, tpdK } }
+  }
+  const infoOf = async (provider, ref, value, day, all) => {
+    const markers = {}
+    for (const m of ['LIMIT', 'REJECTED', 'RATELIMITED']) {
+      const v = await resolveValue(`${ref}_${m}`)
+      if (v !== undefined) markers[m] = v
+    }
+    const mem = usageMem.get(`${provider}|${ref}`)
+    const windows = mem !== undefined && Date.now() - mem.at < 5 * 60_000 ? mem.windows : undefined
+    const c = all[provider]?.[keyId(value)]
+    return { markers, windows, requests: c?.day === day ? c.requests : 0, tokens: c?.day === day ? c.tokens : 0 }
+  }
+  const preAt = new Map()
+  const preflight = async (provider) => {
+    if (Date.now() - (preAt.get(provider) ?? 0) < 2000) return
+    preAt.set(provider, Date.now())
+    await ready
+    const pc = providerConf(provider)
+    if ((await resolveValue(`${pc.activeRef}_PIN`)) !== undefined) return
+    const { pref, rules } = await rulesOf(pc.activeRef)
+    if (rules.early === 0 && !pref.ret && rules.rpd === 0 && rules.tpdK === 0) return
+    const keys = await loadKeys(pc.activeRef)
+    if (keys.length < 2) return
+    const day = dayIn(await zoneOf(provider))
+    const all = await loadCounts()
+    for (const k of keys) k.usable = keyUsable(await infoOf(provider, k.ref, k.value, day, all), rules)
+    const active = await resolveValue(pc.activeRef)
+    const choice = pickKey(keys, active, pref.ret)
+    if (choice === undefined) {
+      if (keys.every((k) => !k.usable)) notify(provider, 'exhausted', `All ${keys.length} keys are used up or unavailable.`).catch(() => {})
+      return
+    }
+    const fromKey = keys.find((k) => k.value === active)
+    await ctx.credentials.set(pc.activeRef, choice.value)
+    let st = state.get(provider)
+    if (st === undefined) { st = { turnKey: '', failed: new Set(), lastEvent: null }; state.set(provider, st) }
+    st.lastEvent = { at: new Date().toISOString(), type: 'switched-before-request', from: fromKey?.ref ?? 'unlisted key', to: choice.ref }
+    log(`${provider}: ${fromKey?.ref ?? 'key'} -> ${choice.ref} before the request (${fromKey?.usable === false ? 'key at its limit' : 'back to the first usable key'})`)
+    await writeStatus()
+    scheduleUsage(provider)
+    if (fromKey?.usable === false) notify(provider, `switch|${choice.ref}`, `${keyLabel(fromKey.ref)} is used up. Now using ${keyLabel(choice.ref)}.`).catch(() => {})
+  }
+  const withTimeout = (promise, ms) => new Promise((resolve) => {
+    const t = setTimeout(resolve, ms)
+    promise.then(() => { clearTimeout(t); resolve() }, () => { clearTimeout(t); resolve() })
+  })
+
   ctx.on('llm/stream', (options, next) => {
     const provider = options?.provider
-    const source = next()
-    if (typeof provider !== 'string' || disabled.has(provider)) return source
+    if (typeof provider !== 'string' || disabled.has(provider)) return next()
     return (async function* () {
+      await withTimeout(preflight(provider), 2500)
+      const source = next()
       let finish
       let tokens = 0
       for await (const chunk of source) {
@@ -473,6 +605,7 @@ function apply(ctx, rawConfig = {}) {
         let windows
         try { windows = await fetchUsage(source, key) } catch { continue }
         if (!Array.isArray(windows) || windows.length === 0) continue
+        usageMem.set(`${id}|${ref}`, { at: Date.now(), windows })
         const ordered = [...windows].sort((a, b) => (b.spent - a.spent) || (b.pct - a.pct))
         const spent = ordered.some((w) => w.spent)
         const names = ['USAGE', 'USAGE2', 'USAGE3']
@@ -482,6 +615,11 @@ function apply(ctx, rawConfig = {}) {
           if (want === undefined && have !== undefined) await ctx.credentials.unset(`${ref}_${names[i]}`).catch(() => {})
           else if (want !== undefined && want !== have) await ctx.credentials.set(`${ref}_${names[i]}`, want).catch(() => {})
         }
+        const resets = ordered.filter((w) => w.spent && typeof w.resetAt === 'string').map((w) => Date.parse(w.resetAt)).filter((t) => !Number.isNaN(t))
+        const wantReset = spent && resets.length > 0 ? encodeReset(Math.max(...resets)) : undefined
+        const haveReset = await resolveValue(`${ref}_RESET`)
+        if (wantReset === undefined && haveReset !== undefined) await ctx.credentials.unset(`${ref}_RESET`).catch(() => {})
+        else if (wantReset !== undefined && wantReset !== haveReset) await ctx.credentials.set(`${ref}_RESET`, wantReset).catch(() => {})
         const enc = { spent }
         if (ref === activeRef) continue
         // Keep the red badge in step with the provider's own answer.
@@ -561,6 +699,8 @@ function apply(ctx, rawConfig = {}) {
     const active = await resolveValue(activeRef)
     const rpd = String((await resolveValue(`${activeRef}_RPD`)) ?? '').match(/^r-(\d{5})/)
     const limit = rpd ? Number(rpd[1]) : 0
+    const tpd = String((await resolveValue(`${activeRef}_TPD`)) ?? '').match(/^t-(\d{5})/)
+    const tpdK = tpd ? Number(tpd[1]) : 0
     const hasSource = (await usageSourceOf(provider)) !== undefined
     for (const ref of [activeRef, ...listRefsOf(activeRef)]) {
       const key = await resolveValue(ref)
@@ -572,7 +712,14 @@ function apply(ctx, rawConfig = {}) {
       if ((await resolveValue(`${ref}_LOCAL`)) !== want) await ctx.credentials.set(`${ref}_LOCAL`, want).catch(() => {})
       if (!hasSource && (ref !== activeRef || key === active)) {
         // No provider usage API: turn the local count into a "Daily" window when a limit is set.
-        const usage = limit > 0 ? encodeWindow({ kind: 'd', pct: (requests / limit) * 100, spent: requests >= limit, resetAt: undefined }) : undefined
+        const capped = (limit > 0 && requests >= limit) || (tpdK > 0 && tokens >= tpdK * 1000)
+        const pct = Math.max(limit > 0 ? (requests / limit) * 100 : 0, tpdK > 0 ? (tokens / (tpdK * 1000)) * 100 : 0)
+        const usage = limit > 0 || tpdK > 0 ? encodeWindow({ kind: 'd', pct, spent: capped, resetAt: undefined }) : undefined
+        const midnight = new Date(); midnight.setHours(24, 0, 0, 0)
+        const wantReset = capped ? encodeReset(midnight.getTime()) : undefined
+        const haveReset = await resolveValue(`${ref}_RESET`)
+        if (wantReset === undefined && haveReset !== undefined) await ctx.credentials.unset(`${ref}_RESET`).catch(() => {})
+        else if (wantReset !== undefined && wantReset !== haveReset) await ctx.credentials.set(`${ref}_RESET`, wantReset).catch(() => {})
         const have = await resolveValue(`${ref}_USAGE`)
         if (usage === undefined && have !== undefined && /^u-\d{3}[nx]d/.test(have)) await ctx.credentials.unset(`${ref}_USAGE`).catch(() => {})
         else if (usage !== undefined && usage !== have) await ctx.credentials.set(`${ref}_USAGE`, usage).catch(() => {})
@@ -585,7 +732,7 @@ function apply(ctx, rawConfig = {}) {
     const all = await loadCounts()
     const text = await readFile(CREDENTIALS_FILE, 'utf8').catch(() => '')
     const ids = new Set(Object.keys(all))
-    for (const m of text.matchAll(/^\s+([A-Z0-9_]+)_API_KEY_RPD:/gm)) ids.add(m[1].toLowerCase().replace(/_/g, '-'))
+    for (const m of text.matchAll(/^\s+([A-Z0-9_]+)_API_KEY_(?:RPD|TPD):/gm)) ids.add(m[1].toLowerCase().replace(/_/g, '-'))
     for (const id of ids) await publishLocal(id).catch(() => {})
   }
   setTimeout(() => { publishAllLocal().catch(() => {}) }, 2500)
@@ -593,7 +740,7 @@ function apply(ctx, rawConfig = {}) {
   ctx.effect(() => () => clearInterval(localPoll), 'llm-key-loop: local count poll')
   ctx.on('credentials/reference-updated', (ref) => {
     const name = String(ref)
-    if (name.endsWith('_API_KEY_RPD')) publishLocal(name.slice(0, -'_API_KEY_RPD'.length).toLowerCase().replace(/_/g, '-')).catch(() => {})
+    if (name.endsWith('_API_KEY_RPD') || name.endsWith('_API_KEY_TPD')) publishLocal(name.slice(0, -'_API_KEY_RPD'.length).toLowerCase().replace(/_/g, '-')).catch(() => {})
   })
 
   /** Serialize rotations per provider so concurrent failures don't skip keys. */
@@ -639,8 +786,10 @@ function apply(ctx, rawConfig = {}) {
     const { current, next: choice } = step(keys, active, st.failed)
     const from = current >= 0 ? keys[current].ref : 'unlisted key'
     if (current >= 0) await markFailed(from, reason)
+    if (current >= 0 && reason === 'AUTH') notify(provider, `rejected|${from}`, `${keyLabel(from)} was rejected by the provider. Check or replace it.`).catch(() => {})
 
     if (choice === undefined) {
+      notify(provider, 'exhausted', `All ${keys.length} keys failed. Nothing left to switch to.`).catch(() => {})
       st.lastEvent = { at: new Date().toISOString(), type: 'stopped', reason, from, message: `all ${keys.length} keys failed this turn` }
       log(`${provider}: all ${keys.length} keys failed this turn (${reason}); stopping, not switching provider`)
       await writeStatus()
@@ -653,6 +802,7 @@ function apply(ctx, rawConfig = {}) {
     log(`${provider}: ${from} failed (${reason}) -> switched to ${choice.ref} [${st.failed.size}/${keys.length} failed this turn]`)
     await writeStatus()
     scheduleUsage(provider)
+    if (reason !== 'AUTH') notify(provider, `switch|${choice.ref}`, `${keyLabel(from)} is used up. Now using ${keyLabel(choice.ref)}.`).catch(() => {})
     return { kind: 'retry' }
   }
 
@@ -670,4 +820,4 @@ function apply(ctx, rawConfig = {}) {
   ctx.effect(() => () => { state.clear(); queues.clear() }, 'llm-key-loop: clear state')
 }
 
-export { apply, classify, envRefOf, inject, listRefsOf, name, resolveConfig, step }
+export { apply, classify, decodeReset, encodeReset, envRefOf, inject, keyUsable, listRefsOf, name, parsePref, pickKey, resolveConfig, step }

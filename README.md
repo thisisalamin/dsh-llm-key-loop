@@ -18,6 +18,7 @@ Use several API keys for one model provider in DeepSeek Harness (DSH), switch be
 - **Automatic switching.** When the key in use hits its limit, is rejected, or is rate-limited, the next key takes over and the request is retried. Order: Main key → Key 1 → Key 2 → … → Key 9. If every key fails in one message, it stops and shows the error. It **never** switches to a different provider.
 - **Key Loop page** in the left menu: every provider with its keys, usage bars, status badges and a connection test. Click a key for details. Add or remove keys in place.
 - **Usage under the message box**, for example `Key 1 · 74%`. Click it to see every key's usage and reset time.
+- **Switching options** (Key Loop page → a provider → Switching; all off by default): switch early at 80/90/95 percent, go back to the Main key after a reset, daily request and token limits per key, desktop notifications, and an "all keys used up, usable again in …" message. Keys can be given short names.
 - **Manual choice.** Model menu → **Key** → pick a key. Automatic switching pauses until you choose **Default** again.
 - **Safe by design.** Keys stay in DSH's own credential store. The browser UI only ever sees masked previews, and the plugin never logs key values.
 
