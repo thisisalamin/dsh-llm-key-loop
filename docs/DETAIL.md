@@ -16,10 +16,10 @@ Requires DeepSeek Harness `>=0.2.1-rc.5 <0.3.0`.
 **Desktop app:** Plugins → **Add** → enter the path to the file, for example
 `/Users/you/Downloads/dsh-llm-key-loop-2.4.0.tgz`, then quit and reopen the app.
 
-**Terminal:**
+**Terminal (from npm, recommended):**
 
 ```sh
-dsh plugin --profile desktop add /path/to/dsh-llm-key-loop-2.4.0.tgz
+dsh plugin --profile desktop add dsh-llm-key-loop
 ```
 
 If you already use `@m1khal3v/dsh-llm-key-rotation`, disable or uninstall it first, so only one plugin switches keys.

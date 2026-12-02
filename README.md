@@ -1,6 +1,7 @@
 # Key Loop for DeepSeek Harness
 
 [![CI](https://github.com/thisisalamin/dsh-llm-key-loop/actions/workflows/ci.yml/badge.svg)](https://github.com/thisisalamin/dsh-llm-key-loop/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/dsh-llm-key-loop.svg)](https://www.npmjs.com/package/dsh-llm-key-loop)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 Use several API keys for one model provider in DeepSeek Harness (DSH), switch between them automatically when a key hits its quota or rate limit, and see how much each key has used.
@@ -26,7 +27,13 @@ Requires DeepSeek Harness `>=0.2.1-rc.5 <0.3.0`.
 
 **Desktop app:** Plugins → **Add** → enter the path to the `.tgz` (download it from [Releases](https://github.com/thisisalamin/dsh-llm-key-loop/releases) or build it yourself below), then quit and reopen the app.
 
-**Terminal:**
+**Terminal (from npm, recommended):**
+
+```sh
+dsh plugin --profile desktop add dsh-llm-key-loop
+```
+
+Or from a downloaded file:
 
 ```sh
 dsh plugin --profile desktop add /path/to/dsh-llm-key-loop-<version>.tgz
