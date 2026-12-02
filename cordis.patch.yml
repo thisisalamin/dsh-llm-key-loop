@@ -1,0 +1,18 @@
+# @local/llm-key-loop — bundle patch layer.
+#
+# One plugin row on the agent loop's `agent/request-error` waterfall.
+# Any provider with backup keys joins the loop automatically: no provider
+# needs to be listed here. Per provider it tries Main key -> Key 1 -> Key 2 …
+# within a turn, stops when every key failed, and never switches provider.
+#
+# Key refs per provider (values live only in the credential store):
+#   <PROVIDER>_API_KEY            key in use (the plugin writes here)
+#   <PROVIDER>_API_KEY_DEFAULT    main key (saved from the key in use on first switch)
+#   <PROVIDER>_API_KEY_CHAIN_1..9 backup keys
+#
+# To exclude a provider:   providers: { some-provider: { enabled: false } }
+- insert:
+    - id: llm-key-loop
+      name: '@local/llm-key-loop'
+      config:
+        providers: {}

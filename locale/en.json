@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Key Loop",
+    "description": "Several API keys per model provider: switches automatically when one runs out, or pick one in the model menu. Shows usage under the message box. Manage keys on the Key Loop page in the left menu.",
+    "detail": "docs/DETAIL.md"
+  }
+}
