@@ -1,4 +1,4 @@
-# @local/llm-key-loop — bundle patch layer.
+# dsh-llm-key-loop — bundle patch layer.
 #
 # One plugin row on the agent loop's `agent/request-error` waterfall.
 # Any provider with backup keys joins the loop automatically: no provider
@@ -13,6 +13,6 @@
 # To exclude a provider:   providers: { some-provider: { enabled: false } }
 - insert:
     - id: llm-key-loop
-      name: '@local/llm-key-loop'
+      name: 'dsh-llm-key-loop'
       config:
         providers: {}

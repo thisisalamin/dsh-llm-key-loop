@@ -21,7 +21,7 @@
  * No key value is ever logged. Status is printed as `[llm-key-loop]` lines and
  * written (without key values) to ~/.dsh/llm-key-loop-status.json.
  *
- * @module @local/llm-key-loop
+ * @module dsh-llm-key-loop
  */
 
 import { readFile, readdir, writeFile } from 'node:fs/promises'

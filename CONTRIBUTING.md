@@ -14,7 +14,7 @@ cd dsh-llm-key-loop
 npm test
 ```
 
-There are no runtime dependencies. To try changes in the desktop app, link the folder in your DSH profile (`"@local/llm-key-loop": "link:/path/to/dsh-llm-key-loop"` in `~/.dsh/profiles/desktop/package.json`), then quit and reopen DSH.
+There are no runtime dependencies. To try changes in the desktop app, link the folder in your DSH profile (`"dsh-llm-key-loop": "link:/path/to/dsh-llm-key-loop"` in `~/.dsh/profiles/desktop/package.json`), then quit and reopen DSH.
 
 ## Add usage for a provider
 

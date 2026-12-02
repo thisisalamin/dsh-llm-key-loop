@@ -14,12 +14,12 @@ Keys stay in DeepSeek Harness's own credential store (`~/.dsh/.credentials.yaml`
 Requires DeepSeek Harness 0.2.x.
 
 **Desktop app:** Plugins → **Add** → enter the path to the file, for example
-`/Users/you/Downloads/local-llm-key-loop-2.4.0.tgz`, then quit and reopen the app.
+`/Users/you/Downloads/dsh-llm-key-loop-2.4.0.tgz`, then quit and reopen the app.
 
 **Terminal:**
 
 ```sh
-dsh plugin --profile desktop add /path/to/local-llm-key-loop-2.4.0.tgz
+dsh plugin --profile desktop add /path/to/dsh-llm-key-loop-2.4.0.tgz
 ```
 
 If you already use `@m1khal3v/dsh-llm-key-rotation`, disable or uninstall it first, so only one plugin switches keys.
@@ -32,16 +32,20 @@ If you already use `@m1khal3v/dsh-llm-key-rotation`, disable or uninstall it fir
 
 That's all. The key you entered in Models becomes the **Main key**.
 
-## Usage readings
+## Providers
 
-| Provider | What is shown |
+Key Loop works with **any provider you have set up in Settings → Models**: the keys are rotated per provider, and a provider never falls back to a different one. That includes OpenAI, Anthropic, Google, DeepSeek, OpenRouter, Mistral, xAI, Groq, Together AI, Fireworks, Cerebras, Moonshot, Zhipu, MiniMax, Token Harbor, ClinePass, Xiaomi MiMo, River AI, and any OpenAI-compatible endpoint.
+
+## What usage shows
+
+What you see next to each key depends on what the provider lets an API key read:
+
+| Provider offers a usage API for keys | Provider does not |
 |---|---|
-| Token Harbor | weekly Pass allowance per key |
-| Xiaomi MiMo Token Plan | plan credits used |
-| ClinePass | 5-hour, weekly and monthly limits |
-| River AI, DeepSeek, others | counted in this app: requests and tokens today per key (resets at local midnight). Enter a daily request limit in the usage card to see a percentage. |
+| Usage bars for each limit window (5-hour, weekly, monthly, plan credits) with the reset time, read from the provider's own read-only API about once a minute. | Requests and tokens counted by this app today, per key (resets at local midnight). Enter a daily request limit to see a percentage. |
+| Built-in readers today: Token Harbor, Xiaomi MiMo Token Plan, ClinePass. More are easy to add (see [CONTRIBUTING.md](CONTRIBUTING.md)). | Every other provider, including most pay-as-you-go APIs such as OpenAI, Anthropic, DeepSeek and OpenRouter. |
 
-Usage is read from each provider's own read-only API about once a minute. Providers whose API keys can't read their own usage (River AI, DeepSeek) are counted locally instead. The count covers requests made from this app only, and is stored as numbers only in `~/.dsh/llm-key-loop-counts.json`.
+The local count only covers requests made from this app. It is stored as numbers only in `~/.dsh/llm-key-loop-counts.json`.
 
 ## Logs
 

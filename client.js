@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/llm-key-loop',
+  id: 'dsh-llm-key-loop',
   factory: (require) => {
     const module = { exports: {} }
     const React = require('react')
@@ -642,7 +642,7 @@ window.__ModuleLoader__.load({
     module.exports.apply = function apply(ctx) {
       ctx.effect(() => {
         const tag = document.createElement('style')
-        tag.dataset.pluginCss = '@local/llm-key-loop/dock'
+        tag.dataset.pluginCss = 'dsh-llm-key-loop/dock'
         tag.textContent = DOCK_CSS + PAGE_CSS
         document.head.appendChild(tag)
         return () => tag.remove()
