@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.4.2
+- Releases are now published to npm and GitHub automatically from version tags.
+
 ## 2.4.1
 - Package metadata and README opening for discoverability; package can now be published to npm.
 

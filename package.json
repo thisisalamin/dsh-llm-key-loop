@@ -1,6 +1,6 @@
 {
   "name": "dsh-llm-key-loop",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "type": "module",
   "description": "Use several API keys per provider in DeepSeek Harness: automatic key switching when a key runs out, per-key usage, a Key Loop page and manual key choice.",
   "exports": {
