@@ -1,9 +1,8 @@
 {
   "name": "dsh-llm-key-loop",
-  "version": "2.4.0",
-  "private": true,
+  "version": "2.4.1",
   "type": "module",
-  "description": "Several API keys per model provider: automatic or manual switching, usage in the status line, key tests. For DeepSeek Harness.",
+  "description": "Use several API keys per provider in DeepSeek Harness: automatic key switching when a key runs out, per-key usage, a Key Loop page and manual key choice.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -49,16 +48,24 @@
   },
   "homepage": "https://github.com/thisisalamin/dsh-llm-key-loop#readme",
   "keywords": [
+    "api-key",
+    "api-keys",
+    "deepseek",
     "deepseek-harness",
     "dsh",
-    "plugin",
-    "api-key",
+    "failover",
     "key-rotation",
     "llm",
+    "plugin",
+    "quota",
+    "rate-limit",
     "usage"
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "check": "node --check index.js && node --check client.js"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

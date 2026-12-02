@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.4.1
+- Package metadata and README opening for discoverability; package can now be published to npm.
+
 ## 2.4.0
 - Package renamed to `dsh-llm-key-loop` (was `@local/llm-key-loop`).
 - New **Key Loop page** in the left menu: providers on the left, one merged row per key with usage, badges, test and remove; click a key for details.

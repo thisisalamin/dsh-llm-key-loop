@@ -3,7 +3,14 @@
 [![CI](https://github.com/thisisalamin/dsh-llm-key-loop/actions/workflows/ci.yml/badge.svg)](https://github.com/thisisalamin/dsh-llm-key-loop/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Use several API keys for one model provider in DeepSeek Harness (DSH), and switch between them automatically when one runs out.
+Use several API keys for one model provider in DeepSeek Harness (DSH), switch between them automatically when a key hits its quota or rate limit, and see how much each key has used.
+
+**Why Key Loop?** Running out of quota on one API key should not stop your work. Key Loop keeps a list of keys per provider (Main key → Key 1 → … → Key 9), moves to the next one when the current key fails, and shows each key's usage in one place. Other DSH plugins can rotate keys; Key Loop also gives you:
+
+- a **Key Loop page** in the left menu with usage bars, status badges and a connection test for every key,
+- **usage under the message box** and a **Key** row in the model menu to choose a key by hand,
+- **request and token counting** for providers that do not report usage to an API key,
+- a strict rule that it **never switches to a different provider**.
 
 ## Features
 
