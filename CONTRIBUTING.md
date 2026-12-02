@@ -34,3 +34,11 @@ Add a test for `parse` if you can, and mention the provider's docs in the pull r
 - Update the README and `CHANGELOG.md` when behaviour changes.
 
 By contributing you agree your work is released under the [MIT License](LICENSE).
+
+## Releasing (maintainers)
+
+1. Bump `version` in `package.json` and add a `CHANGELOG.md` entry.
+2. Commit and push to `main`.
+3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+The `Publish` workflow checks the tag matches `package.json`, runs the tests, publishes to npm with trusted publishing and creates the GitHub release with the installable `.tgz`.
