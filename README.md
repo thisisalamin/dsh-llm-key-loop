@@ -15,9 +15,9 @@ Use several API keys for one model provider in DeepSeek Harness (DSH), and switc
 
 ## Install
 
-Requires DeepSeek Harness `0.2.x`.
+Requires DeepSeek Harness `>=0.2.1-rc.5 <0.3.0`.
 
-**Desktop app:** Plugins → **Add** → enter the path to the `.tgz` (see [Releases](../../releases) or build it yourself below), then quit and reopen the app.
+**Desktop app:** Plugins → **Add** → enter the path to the `.tgz` (download it from [Releases](https://github.com/thisisalamin/dsh-llm-key-loop/releases) or build it yourself below), then quit and reopen the app.
 
 **Terminal:**
 
@@ -43,16 +43,20 @@ If you also use `@m1khal3v/dsh-llm-key-rotation`, disable it first so only one p
 
 ## Providers
 
-Key Loop works with **any provider you have set up in Settings → Models**: the keys are rotated per provider, and a provider never falls back to a different one. That includes OpenAI, Anthropic, Google, DeepSeek, OpenRouter, Mistral, xAI, Groq, Together AI, Fireworks, Cerebras, Moonshot, Zhipu, MiniMax, Token Harbor, ClinePass, Xiaomi MiMo, River AI, and any OpenAI-compatible endpoint.
+Key Loop rotates keys for providers you have set up in **Settings → Models**, and it never falls back to a different provider. A provider is picked up when its key is stored under `<PROVIDER_ID>_API_KEY` (the provider id in capitals, dashes turned into underscores, for example `token-harbor` → `TOKEN_HARBOR_API_KEY`), which is what Models uses for providers you add there. DeepSeek, whose id differs from its key name, is mapped explicitly.
+
+**Tested with:** Token Harbor, ClinePass, Xiaomi MiMo, River AI, DeepSeek and Anthropic.
+
+Other providers that follow the same naming (OpenAI, OpenRouter, Mistral, Groq, Together AI, Fireworks, Moonshot, MiniMax, any OpenAI-compatible endpoint, …) should work but have not been tested. If one is not picked up, please [open an issue](https://github.com/thisisalamin/dsh-llm-key-loop/issues/new/choose) with the provider id and the name of its key reference.
 
 ## What usage shows
 
-What you see next to each key depends on what the provider lets an API key read:
+What you see next to each key depends on whether the plugin has a usage reader for that provider:
 
-| Provider offers a usage API for keys | Provider does not |
+| Provider has a built-in usage reader | No reader yet |
 |---|---|
 | Usage bars for each limit window (5-hour, weekly, monthly, plan credits) with the reset time, read from the provider's own read-only API about once a minute. | Requests and tokens counted by this app today, per key (resets at local midnight). Enter a daily request limit to see a percentage. |
-| Built-in readers today: Token Harbor, Xiaomi MiMo Token Plan, ClinePass. More are easy to add (see [CONTRIBUTING.md](CONTRIBUTING.md)). | Every other provider, including most pay-as-you-go APIs such as OpenAI, Anthropic, DeepSeek and OpenRouter. |
+| Today: Token Harbor, Xiaomi MiMo Token Plan, ClinePass. More can be added (see [CONTRIBUTING.md](CONTRIBUTING.md)). | Every other provider. Some APIs, such as Anthropic's pay-as-you-go keys, do not report usage to an API key at all. |
 
 The local count only covers requests made from this app. It is stored as numbers only in `~/.dsh/llm-key-loop-counts.json`.
 
@@ -63,7 +67,7 @@ Per provider, the plugin uses these credential references:
 | Reference | Meaning |
 |---|---|
 | `<PROVIDER>_API_KEY` | The key in use. The plugin writes only here. |
-| `<PROVIDER>_API_KEY_DEFAULT` | The Main key (saved from the key in use on first switch). |
+| `<PROVIDER>_API_KEY_DEFAULT` | The Main key (saved from the key in use when the plugin first starts). |
 | `<PROVIDER>_API_KEY_CHAIN_1..9` | Backup keys. |
 
 The server half listens on the agent loop's `agent/request-error` hook, classifies the failure (rejected, out of quota, rate-limited), moves to the next key and retries. The browser half renders the page, the status line and the model-menu row, and talks to the server through credential references only.
